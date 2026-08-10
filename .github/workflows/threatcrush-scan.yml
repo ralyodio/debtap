@@ -46,7 +46,14 @@ jobs:
       - name: Scan
         id: scan
         run: |
+          # `set +e` on purpose. GitHub runs this with `bash -e`, which aborts
+          # the step the moment a command fails — so the first npx failure took
+          # the job down before any of the checks below could say *why*, and the
+          # log showed a bare npm error with no context. The exit codes are
+          # captured and reported instead.
+          set +e
           set -uo pipefail
+
           npx --yes "@profullstack/threatcrush@${THREATCRUSH_VERSION}" scan . \
             --format sarif --output threatcrush.sarif
           sarif_code=$?
@@ -54,6 +61,13 @@ jobs:
           npx --yes "@profullstack/threatcrush@${THREATCRUSH_VERSION}" scan . \
             --format json --output threatcrush.json
           json_code=$?
+
+          # A missing or unpublished version fails here rather than three
+          # confusing steps later.
+          if [ ! -f threatcrush.json ] && [ ! -f threatcrush.sarif ]; then
+            echo "::error::ThreatCrush ${THREATCRUSH_VERSION} did not run (exit ${sarif_code}/${json_code}). Is that version published?"
+            exit 1
+          fi
 
           # Fail closed. An empty SARIF means the scan did not produce a
           # result, and reporting that as "no findings" is the one outcome a
